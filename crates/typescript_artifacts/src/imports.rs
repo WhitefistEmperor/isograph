@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use common_lang_types::{Diagnostic, DiagnosticResult, RelativePathToSourceFile};
+use common_lang_types::{Diagnostic, DiagnosticResult, EntityName, RelativePathToSourceFile};
 use intern::Lookup;
 use isograph_compiler::{
     ArtifactPath, ClientId, CompilationProfile, HostLanguage, IsographDb, SelectableKey,
@@ -11,8 +11,11 @@ use prelude::{ErrClone, Postfix};
 
 use crate::TypeScriptLiteralContext;
 use crate::module::{Import, ImportKind, ImportSpecifier};
-use crate::names::{RESOLVER, RUNTIME, resolver_alias};
-use crate::project::{field_export, source_from_artifact_folder};
+use crate::names::{
+    OUTPUT_TYPE, RESOLVER, RUNTIME, artifact_module, constructed_field_name, entity_alias,
+    output_type_name, resolver_alias,
+};
+use crate::project::{entity_export, field_export, source_from_artifact_folder};
 
 /// What the items of one module refer to in other files, accumulated while the items are built.
 #[derive(Default)]
@@ -28,6 +31,12 @@ pub(crate) enum ImportedName {
     /// The function of a field as a type, under the local name `resolver`, from the source file
     /// that exports it.
     ResolverType(SelectableKey),
+    /// The backing type of an entity, from the source file that exports it.
+    EntityType(EntityName),
+    /// The output type of a field declared without `to`, from the field's `output_type.ts`.
+    OutputType(SelectableKey),
+    /// The three functions of a field declared with `to`, from the field's `output_type.ts`.
+    ConstructedField(SelectableKey),
 }
 
 /// A type that `@isograph/runtime` exports.
@@ -77,8 +86,8 @@ struct ImportedBinding {
 /// The import statements of the module at `importer` for `imports`: one statement for each
 /// module and kind, packages first and then relative modules, each in byte order of the
 /// specifier, with the names of a statement in byte order of their local names. `Err` when an
-/// imported field has no exported const, or when a source file has no path from the artifact
-/// folder.
+/// imported entity or field has no exported const, or when a source file has no path from the
+/// artifact folder.
 pub(crate) fn import_statements<TProfile: CompilationProfile>(
     db: &IsographDb<TProfile>,
     client: ClientId,
@@ -126,13 +135,19 @@ fn imported_binding<TProfile: CompilationProfile>(
 where
     TProfile::HostLanguage: HostLanguage<LiteralContext = TypeScriptLiteralContext>,
 {
+    let artifact = |key: SelectableKey, stem: &str| {
+        relative_module(importer, artifact_module(key, stem).as_str())
+    };
+    let named_type = |from: ImportedModule, specifier: ImportSpecifier| ImportedBinding {
+        from,
+        kind: ImportKind::Type,
+        specifier,
+    };
     match name {
-        ImportedName::RuntimeType(name) => ImportedBinding {
-            from: ImportedModule::Package(RUNTIME),
-            kind: ImportKind::Type,
-            specifier: ImportSpecifier::plain(name.as_str()),
-        }
-        .wrap_ok(),
+        ImportedName::RuntimeType(name) => named_type(
+            ImportedModule::Package(RUNTIME),
+            ImportSpecifier::plain(name.as_str()),
+        ),
         ImportedName::Resolver(key) => {
             let export = field_export(db, client, key.entity, key.selectable).clone_err()?;
             ImportedBinding {
@@ -140,18 +155,31 @@ where
                 kind: ImportKind::Value,
                 specifier: ImportSpecifier::renamed(export.name.lookup(), resolver_alias(key)),
             }
-            .wrap_ok()
         }
         ImportedName::ResolverType(key) => {
             let export = field_export(db, client, key.entity, key.selectable).clone_err()?;
-            ImportedBinding {
-                from: source_module(db, importer, export.path)?,
-                kind: ImportKind::Type,
-                specifier: ImportSpecifier::renamed(export.name.lookup(), RESOLVER.to_owned()),
-            }
-            .wrap_ok()
+            named_type(
+                source_module(db, importer, export.path)?,
+                ImportSpecifier::renamed(export.name.lookup(), RESOLVER.to_owned()),
+            )
         }
+        ImportedName::EntityType(entity) => {
+            let export = entity_export(db, client, entity).clone_err()?;
+            named_type(
+                source_module(db, importer, export.path)?,
+                ImportSpecifier::renamed(export.name.lookup(), entity_alias(entity)),
+            )
+        }
+        ImportedName::OutputType(key) => named_type(
+            artifact(key, OUTPUT_TYPE),
+            ImportSpecifier::plain(output_type_name(key).as_str()),
+        ),
+        ImportedName::ConstructedField(key) => named_type(
+            artifact(key, OUTPUT_TYPE),
+            ImportSpecifier::plain(constructed_field_name(key).as_str()),
+        ),
     }
+    .wrap_ok()
 }
 
 /// The source file at `path`, as the module at `importer` names it.
@@ -168,17 +196,20 @@ fn source_module<TProfile: CompilationProfile>(
 }
 
 /// The module at `target`, a path from the artifact folder without an extension, as the module
-/// at `importer` names it: one `..` for each folder between the artifact folder and `importer`,
-/// then `target`.
+/// at `importer` names it. A module in the folder of `importer` is `./<file>`. Any other module
+/// is one `..` for each folder between the artifact folder and `importer`, then `target`.
 fn relative_module(importer: &ArtifactPath, target: &str) -> ImportedModule {
-    let from_importer = importer
-        .0
-        .split('/')
-        .skip(1)
-        .map(|_| "..")
-        .chain(std::iter::once(target))
-        .collect::<Vec<_>>()
-        .join("/");
+    let importer_folder = importer.0.rsplit_once('/').map(|(folder, _)| folder);
+    let from_importer = match target.rsplit_once('/') {
+        Some((folder, file)) if importer_folder == folder.wrap_some() => file.to_owned(),
+        Some(_) | None => importer_folder
+            .into_iter()
+            .flat_map(|folder| folder.split('/'))
+            .map(|_| "..")
+            .chain(std::iter::once(target))
+            .collect::<Vec<_>>()
+            .join("/"),
+    };
     ImportedModule::Relative(if from_importer.starts_with("../") {
         from_importer
     } else {

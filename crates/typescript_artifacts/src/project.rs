@@ -6,7 +6,8 @@ use common_lang_types::{
 };
 use intern::Lookup;
 use isograph_compiler::{
-    ClientId, CompilationProfile, HostLanguage, IsographDb, artifact_folder, field_declaration,
+    ClientId, CompilationProfile, HostLanguage, IsographDb, artifact_folder,
+    entity_literal_context, entity_named, field_declaration,
 };
 use pico_macros::memo;
 use prelude::{ErrClone, Postfix};
@@ -18,6 +19,33 @@ use crate::TypeScriptLiteralContext;
 pub(crate) struct SourceExport {
     pub name: ConstExportName,
     pub path: RelativePathToSourceFile,
+}
+
+/// The exported const of the `entity <entity>` literal. `Err` when the entity is not defined
+/// exactly once, or when its literal is not assigned to an exported const.
+#[memo]
+pub(crate) fn entity_export<TProfile: CompilationProfile>(
+    db: &IsographDb<TProfile>,
+    client: ClientId,
+    entity: EntityName,
+) -> DiagnosticResult<SourceExport>
+where
+    TProfile::HostLanguage: HostLanguage<LiteralContext = TypeScriptLiteralContext>,
+{
+    let path = entity_named(db, client, entity)
+        .clone_err()?
+        .definition
+        .path;
+    let name = entity_literal_context(db, client, entity)
+        .clone_err()?
+        .const_export_name
+        .ok_or_else(|| {
+            Diagnostic::new(
+                format!("The `entity {entity}` literal is not assigned to an exported const."),
+                None,
+            )
+        })?;
+    SourceExport { name, path }.wrap_ok()
 }
 
 /// The exported const of the `field entity.selectable` literal. `Err` when the field is not

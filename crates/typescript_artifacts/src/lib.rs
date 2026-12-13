@@ -7,6 +7,7 @@ mod iso;
 mod module;
 mod names;
 mod output_type;
+mod param_type;
 mod project;
 mod swc;
 
@@ -42,9 +43,9 @@ pub enum AssociatedJsFunction {
     Absent,
 }
 
-/// The path and text of every artifact: `iso.ts`, then the output type of each field, then
-/// the execution plan of each entrypoint, then `tsconfig.json`, each borrowed from the result
-/// of the memo that made it. `Err` when any one artifact cannot be made.
+/// The path and text of every artifact: `iso.ts`, then two files per field, then the
+/// execution plan of each entrypoint, then `tsconfig.json`, each borrowed from the result of
+/// the memo that made it. `Err` when any one artifact cannot be made.
 pub fn generate_artifacts<TProfile: CompilationProfile>(
     db: &IsographDb<TProfile>,
     client: ClientId,
@@ -55,9 +56,12 @@ where
     let entrypoints = entrypoint_keys(db, client)
         .iter()
         .map(|key| execution_plan::execution_plan_artifact(db, client, key.entity, key.selectable));
-    let fields = declared_field_keys(db, client)
-        .iter()
-        .map(|key| output_type::output_type_artifact(db, client, key.entity, key.selectable));
+    let fields = declared_field_keys(db, client).iter().flat_map(|key| {
+        [
+            param_type::param_type_artifact(db, client, key.entity, key.selectable),
+            output_type::output_type_artifact(db, client, key.entity, key.selectable),
+        ]
+    });
     std::iter::once(iso::iso_artifact(db))
         .chain(fields)
         .chain(entrypoints)

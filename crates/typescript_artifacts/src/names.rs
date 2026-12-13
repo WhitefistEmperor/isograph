@@ -1,5 +1,6 @@
 //! Every name the artifacts use, so that two files that refer to one thing agree.
 
+use common_lang_types::EntityName;
 use isograph_compiler::SelectableKey;
 
 pub(crate) const RESOLVER: &str = "resolver";
@@ -7,8 +8,14 @@ pub(crate) const CONSTRUCTED_FIELD: &str = "constructedField";
 pub(crate) const EXECUTION_PLAN: &str = "executionPlan";
 pub(crate) const RUNTIME: &str = "@isograph/runtime";
 
+pub(crate) const PARAM_TYPE: &str = "param_type";
 pub(crate) const OUTPUT_TYPE: &str = "output_type";
 pub(crate) const EXECUTION_PLAN_FILE: &str = "execution_plan";
+
+/// `User__bestFriend__param`
+pub(crate) fn param_type_name(key: SelectableKey) -> String {
+    format!("{}__{}__param", key.entity, key.selectable)
+}
 
 /// `User__bestFriend__output_type`
 pub(crate) fn output_type_name(key: SelectableKey) -> String {
@@ -25,6 +32,11 @@ pub(crate) fn resolver_alias(key: SelectableKey) -> String {
     format!("{}__{}__resolver", key.entity, key.selectable)
 }
 
+/// `User__entity`
+pub(crate) fn entity_alias(name: EntityName) -> String {
+    format!("{name}__entity")
+}
+
 /// `User/bestFriend`
 pub(crate) fn field_folder(key: SelectableKey) -> String {
     format!("{}/{}", key.entity, key.selectable)
@@ -33,4 +45,10 @@ pub(crate) fn field_folder(key: SelectableKey) -> String {
 /// The path of the artifact `<stem>.ts` of `key`, relative to the artifact folder.
 pub(crate) fn artifact_path(key: SelectableKey, stem: &str) -> String {
     format!("{}/{stem}.ts", field_folder(key))
+}
+
+/// The path of the artifact `stem` of `key`, relative to the artifact folder and without its
+/// extension.
+pub(crate) fn artifact_module(key: SelectableKey, stem: &str) -> String {
+    format!("{}/{stem}", field_folder(key))
 }
