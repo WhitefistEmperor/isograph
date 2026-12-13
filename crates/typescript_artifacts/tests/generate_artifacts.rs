@@ -119,6 +119,36 @@ fn target_and_disposability_decide_the_step_kind() {
 }
 
 #[test]
+fn the_output_type_of_a_disposable_field_is_the_first_element_of_what_its_function_returns() {
+    let artifacts = generated(&[(HOME_PAGE, FOUR_KINDS)]);
+    for (path, returned) in [
+        ("Query/a/output_type.ts", "ReturnType<typeof resolver>;"),
+        ("Query/b/output_type.ts", "ReturnType<typeof resolver>[0];"),
+        ("Query/c/output_type.ts", "ReturnType<typeof resolver>;"),
+        ("Query/d/output_type.ts", "ReturnType<typeof resolver>[0];"),
+    ] {
+        let output_type = text_at(artifacts.as_slice(), path);
+        assert!(output_type.contains(returned), "{path}\n{output_type}");
+    }
+}
+
+#[test]
+fn a_source_file_is_imported_relative_to_each_artifact() {
+    let artifacts = generated(&[(
+        "src/pages/Home.tsx",
+        "
+            export const Pet = iso(`entity Pet`)<null>();
+            export const owner = iso(`field Pet.owner to Pet`)(() => null);
+        ",
+    )]);
+    let output_type = text_at(artifacts.as_slice(), "Pet/owner/output_type.ts");
+    assert!(
+        output_type.contains("from '../../../pages/Home'"),
+        "{output_type}"
+    );
+}
+
+#[test]
 fn a_step_of_a_field_with_to_says_how_the_field_is_selected() {
     // `Query.Page` selects `c` and `d`, which are declared with `to`, only without braces.
     let artifacts = generated(&[(HOME_PAGE, FOUR_KINDS)]);

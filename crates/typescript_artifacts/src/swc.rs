@@ -9,17 +9,18 @@ use swc_ecma_ast::{
     FunctionBody, Ident, IdentName, ImportDecl, ImportNamedSpecifier, ImportPhase, KeyValueProp,
     Lit, Module, ModuleDecl, ModuleExportName, ModuleItem, NewExpr, Null, Number, ObjectLit, Param,
     ParenExpr, Pat, Prop, PropName, PropOrSpread, SimpleAssignTarget, Stmt, Str, ThrowStmt,
-    TsAsExpr, TsEntityName, TsFnOrConstructorType, TsFnParam, TsFnType, TsKeywordType,
-    TsKeywordTypeKind, TsType, TsTypeAliasDecl, TsTypeAnn, TsTypeParam, TsTypeParamDecl,
-    TsTypeParamInstantiation, TsTypeRef, TsUnionOrIntersectionType, TsUnionType, VarDecl,
-    VarDeclKind, VarDeclarator,
+    TsAsExpr, TsEntityName, TsFnOrConstructorType, TsFnParam, TsFnType, TsIndexedAccessType,
+    TsKeywordType, TsKeywordTypeKind, TsLit, TsLitType, TsQualifiedName, TsType, TsTypeAliasDecl,
+    TsTypeAnn, TsTypeParam, TsTypeParamDecl, TsTypeParamInstantiation, TsTypeQuery,
+    TsTypeQueryExpr, TsTypeRef, TsUnionOrIntersectionType, TsUnionType, VarDecl, VarDeclKind,
+    VarDeclarator,
 };
 use swc_ecma_codegen::text_writer::JsWriter;
 use swc_ecma_codegen::{Config, Emitter};
 
 use crate::module::{
-    BooleanLiteral, Expression, Import, ImportKind, ThrowingFunction, TypeAlias, TypeParam,
-    TypeScriptItem, TypeScriptKeyword, TypeScriptModule, TypeScriptType, TypedName,
+    BooleanLiteral, DeclaredConst, Expression, Import, ImportKind, ThrowingFunction, TypeAlias,
+    TypeParam, TypeScriptItem, TypeScriptKeyword, TypeScriptModule, TypeScriptType, TypedName,
 };
 
 /// The text of `module`, two-space indented: its imports, then its items.
@@ -90,6 +91,11 @@ fn module_item(item: &TypeScriptItem) -> ModuleItem {
         TypeScriptItem::TypeAlias(alias) => {
             ModuleItem::Stmt(Stmt::Decl(Decl::TsTypeAlias(type_alias(alias))))
         }
+        TypeScriptItem::ExportedTypeAlias(alias) => exported(Decl::TsTypeAlias(type_alias(alias))),
+        TypeScriptItem::DeclaredConst(declared) => {
+            ModuleItem::Stmt(Stmt::Decl(declared_const(declared)))
+        }
+        TypeScriptItem::ExportedDeclaredConst(declared) => exported(declared_const(declared)),
         TypeScriptItem::ExportedThrowingFunction(function) => throwing_function(function),
         TypeScriptItem::NullInitializedLet(name) => ModuleItem::Stmt(Stmt::Decl(Decl::Var(
             VarDecl {
@@ -118,6 +124,13 @@ fn module_item(item: &TypeScriptItem) -> ModuleItem {
     }
 }
 
+fn exported(decl: Decl) -> ModuleItem {
+    ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(ExportDecl {
+        span: DUMMY_SP,
+        decl,
+    }))
+}
+
 fn type_alias(alias: &TypeAlias) -> Box<TsTypeAliasDecl> {
     TsTypeAliasDecl {
         span: DUMMY_SP,
@@ -127,6 +140,29 @@ fn type_alias(alias: &TypeAlias) -> Box<TsTypeAliasDecl> {
         type_ann: ts_type(alias.aliased.reference()),
     }
     .boxed()
+}
+
+/// `declare const <name>: <type>;`
+fn declared_const(declared: &DeclaredConst) -> Decl {
+    Decl::Var(
+        VarDecl {
+            span: DUMMY_SP,
+            ctxt: SyntaxContext::empty(),
+            kind: VarDeclKind::Const,
+            declare: true,
+            decls: VarDeclarator {
+                span: DUMMY_SP,
+                name: Pat::Ident(BindingIdent {
+                    id: ident(declared.name.as_str()),
+                    type_ann: type_annotation(declared.type_.reference()).wrap_some(),
+                }),
+                init: None,
+                definite: false,
+            }
+            .wrap_vec(),
+        }
+        .boxed(),
+    )
 }
 
 /// `export function <name>(<params>): <type> { throw new Error("<message>"); }`
@@ -190,6 +226,7 @@ fn ts_type(ty: &TypeScriptType) -> Box<TsType> {
                 TypeScriptKeyword::String => TsKeywordTypeKind::TsStringKeyword,
                 TypeScriptKeyword::Any => TsKeywordTypeKind::TsAnyKeyword,
                 TypeScriptKeyword::Null => TsKeywordTypeKind::TsNullKeyword,
+                TypeScriptKeyword::Object => TsKeywordTypeKind::TsObjectKeyword,
             },
         }),
         TypeScriptType::Reference(reference) => TsType::TsTypeRef(TsTypeRef {
@@ -215,6 +252,33 @@ fn ts_type(ty: &TypeScriptType) -> Box<TsType> {
                 types: types.iter().map(ts_type).collect(),
             }))
         }
+        TypeScriptType::TypeofQuery(query) => TsType::TsTypeQuery(TsTypeQuery {
+            span: DUMMY_SP,
+            expr_name: TsTypeQueryExpr::TsEntityName(query.rest.iter().fold(
+                TsEntityName::Ident(ident(query.first.as_str())),
+                |left, right| {
+                    TsEntityName::TsQualifiedName(
+                        TsQualifiedName {
+                            span: DUMMY_SP,
+                            left,
+                            right: IdentName::new(right.as_str().into(), DUMMY_SP),
+                        }
+                        .boxed(),
+                    )
+                },
+            )),
+            type_args: type_args(query.args.as_slice()),
+        }),
+        TypeScriptType::IndexedAccess(access) => TsType::TsIndexedAccessType(TsIndexedAccessType {
+            span: DUMMY_SP,
+            readonly: false,
+            obj_type: ts_type(access.object.reference()),
+            index_type: TsType::TsLitType(TsLitType {
+                span: DUMMY_SP,
+                lit: TsLit::Number(number(access.index)),
+            })
+            .boxed(),
+        }),
     }
     .boxed()
 }
@@ -363,7 +427,7 @@ fn string(value: &str) -> Str {
 
 #[expect(
     clippy::cast_precision_loss,
-    reason = "a value index is far below 2^52"
+    reason = "a value index or a tuple index is far below 2^52"
 )]
 fn number(value: usize) -> Number {
     Number {

@@ -11,7 +11,7 @@ use prelude::{ErrClone, Postfix};
 
 use crate::TypeScriptLiteralContext;
 use crate::module::{Import, ImportKind, ImportSpecifier};
-use crate::names::{RUNTIME, resolver_alias};
+use crate::names::{RESOLVER, RUNTIME, resolver_alias};
 use crate::project::{field_export, source_from_artifact_folder};
 
 /// What the items of one module refer to in other files, accumulated while the items are built.
@@ -25,11 +25,16 @@ pub(crate) enum ImportedName {
     RuntimeType(RuntimeTypeName),
     /// The function of a field, from the source file that exports it.
     Resolver(SelectableKey),
+    /// The function of a field as a type, under the local name `resolver`, from the source file
+    /// that exports it.
+    ResolverType(SelectableKey),
 }
 
 /// A type that `@isograph/runtime` exports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum RuntimeTypeName {
+    CheckedConstructedField,
+    ConstructedOnRecord,
     ExecutionPlan,
     SelectionName,
 }
@@ -38,6 +43,8 @@ impl RuntimeTypeName {
     /// The name as `@isograph/runtime` exports it.
     pub(crate) fn as_str(self) -> &'static str {
         match self {
+            RuntimeTypeName::CheckedConstructedField => "CheckedConstructedField",
+            RuntimeTypeName::ConstructedOnRecord => "ConstructedOnRecord",
             RuntimeTypeName::ExecutionPlan => "ExecutionPlan",
             RuntimeTypeName::SelectionName => "SelectionName",
         }
@@ -132,6 +139,15 @@ where
                 from: source_module(db, importer, export.path)?,
                 kind: ImportKind::Value,
                 specifier: ImportSpecifier::renamed(export.name.lookup(), resolver_alias(key)),
+            }
+            .wrap_ok()
+        }
+        ImportedName::ResolverType(key) => {
+            let export = field_export(db, client, key.entity, key.selectable).clone_err()?;
+            ImportedBinding {
+                from: source_module(db, importer, export.path)?,
+                kind: ImportKind::Type,
+                specifier: ImportSpecifier::renamed(export.name.lookup(), RESOLVER.to_owned()),
             }
             .wrap_ok()
         }

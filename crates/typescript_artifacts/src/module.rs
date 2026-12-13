@@ -35,6 +35,12 @@ pub(crate) struct ImportSpecifier {
 pub(crate) enum TypeScriptItem {
     /// `type <name><params> = <type>;`
     TypeAlias(TypeAlias),
+    /// `export type <name><params> = <type>;`
+    ExportedTypeAlias(TypeAlias),
+    /// `declare const <name>: <type>;`
+    DeclaredConst(DeclaredConst),
+    /// `export declare const <name>: <type>;`
+    ExportedDeclaredConst(DeclaredConst),
     /// `export function <name>(<params>): <type> { throw new Error("<message>"); }`
     ExportedThrowingFunction(ThrowingFunction),
     /// `let <name>: <type> = null;`
@@ -48,6 +54,12 @@ pub(crate) struct TypeAlias {
     pub name: String,
     pub type_params: Vec<TypeParam>,
     pub aliased: TypeScriptType,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DeclaredConst {
+    pub name: String,
+    pub type_: TypeScriptType,
 }
 
 /// A type parameter's name.
@@ -83,6 +95,10 @@ pub(crate) enum TypeScriptType {
     Function(Box<FunctionType>),
     /// `A | B`
     Union(Vec<TypeScriptType>),
+    /// `typeof <a>.<b><Args>`
+    TypeofQuery(TypeofQuery),
+    /// `<object>[<index>]`
+    IndexedAccess(Box<IndexedAccess>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +106,7 @@ pub(crate) enum TypeScriptKeyword {
     String,
     Any,
     Null,
+    Object,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -104,6 +121,20 @@ pub(crate) struct FunctionType {
     pub type_params: Vec<TypeParam>,
     pub params: Vec<TypedName>,
     pub return_type: TypeScriptType,
+}
+
+/// `typeof <first>.<rest...><args>`
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TypeofQuery {
+    pub first: String,
+    pub rest: Vec<String>,
+    pub args: Vec<TypeScriptType>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct IndexedAccess {
+    pub object: TypeScriptType,
+    pub index: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -165,6 +196,15 @@ impl TypeScriptType {
     pub(crate) fn generic(name: &str, args: Vec<TypeScriptType>) -> Self {
         Self::Reference(TypeReference {
             name: name.to_owned(),
+            args,
+        })
+    }
+
+    /// `typeof <first>.<rest...><args>`
+    pub(crate) fn typeof_query(first: &str, rest: &[&str], args: Vec<TypeScriptType>) -> Self {
+        Self::TypeofQuery(TypeofQuery {
+            first: first.to_owned(),
+            rest: rest.iter().map(|name| (*name).to_owned()).collect(),
             args,
         })
     }

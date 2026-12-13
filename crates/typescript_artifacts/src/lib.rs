@@ -6,12 +6,14 @@ mod imports;
 mod iso;
 mod module;
 mod names;
+mod output_type;
 mod project;
 mod swc;
 
 use common_lang_types::{ConstExportName, DiagnosticResult};
 use isograph_compiler::{
-    ArtifactPath, ClientId, CompilationProfile, HostLanguage, IsographDb, entrypoint_keys,
+    ArtifactPath, ClientId, CompilationProfile, HostLanguage, IsographDb, declared_field_keys,
+    entrypoint_keys,
 };
 use pico_macros::memo;
 use prelude::{ErrClone, Postfix};
@@ -40,9 +42,9 @@ pub enum AssociatedJsFunction {
     Absent,
 }
 
-/// The path and text of every artifact: `iso.ts`, then the execution plan of each
-/// entrypoint, then `tsconfig.json`, each borrowed from the result of the memo that made it.
-/// `Err` when any one artifact cannot be made.
+/// The path and text of every artifact: `iso.ts`, then the output type of each field, then
+/// the execution plan of each entrypoint, then `tsconfig.json`, each borrowed from the result
+/// of the memo that made it. `Err` when any one artifact cannot be made.
 pub fn generate_artifacts<TProfile: CompilationProfile>(
     db: &IsographDb<TProfile>,
     client: ClientId,
@@ -53,7 +55,11 @@ where
     let entrypoints = entrypoint_keys(db, client)
         .iter()
         .map(|key| execution_plan::execution_plan_artifact(db, client, key.entity, key.selectable));
+    let fields = declared_field_keys(db, client)
+        .iter()
+        .map(|key| output_type::output_type_artifact(db, client, key.entity, key.selectable));
     std::iter::once(iso::iso_artifact(db))
+        .chain(fields)
         .chain(entrypoints)
         .map(|artifact| artifact.clone_err())
         .chain(std::iter::once(tsconfig_artifact(db).wrap_ok()))
