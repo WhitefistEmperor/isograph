@@ -7,7 +7,7 @@ use common_lang_types::{
 use intern::Lookup;
 use isograph_compiler::{
     ClientId, CompilationProfile, HostLanguage, IsographDb, artifact_folder,
-    entity_literal_context, entity_named, field_declaration,
+    entity_literal_context, entity_named, field_declaration, field_declaration_diagnostic,
 };
 use pico_macros::memo;
 use prelude::{ErrClone, Postfix};
@@ -60,15 +60,13 @@ pub(crate) fn field_export<TProfile: CompilationProfile>(
 where
     TProfile::HostLanguage: HostLanguage<LiteralContext = TypeScriptLiteralContext>,
 {
-    let declaration = field_declaration(
-        db,
-        client,
-        EntityNameAndSelectableName {
-            parent_entity_name: entity,
-            selectable_name: selectable,
-        },
-    )
-    .clone_err()?;
+    let field = EntityNameAndSelectableName {
+        parent_entity_name: entity,
+        selectable_name: selectable,
+    };
+    let declaration = field_declaration(db, client, field)
+        .as_ref()
+        .map_err(|error| field_declaration_diagnostic(field, error.dereference()))?;
     let name = declaration.context.const_export_name.ok_or_else(|| {
         Diagnostic::new(
             format!(

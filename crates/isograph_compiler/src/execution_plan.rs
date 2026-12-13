@@ -12,7 +12,8 @@ use prelude::{ErrClone, Postfix};
 
 use crate::directive_set::field_directive_set;
 use crate::field_declaration::{
-    ReaderSelection, ReaderSelectionSet, SelectionArguments, selectable_reader_selection_set,
+    ReaderSelection, ReaderSelectionSet, SelectionArguments, field_declaration_diagnostic,
+    selectable_reader_selection_set,
 };
 use crate::schema::{selectable_kind, selection_set_target};
 use crate::validation::{SelectableKey, SelectionSetOnFieldWithoutTargetError};
@@ -124,7 +125,8 @@ pub fn declared_field<TProfile: CompilationProfile>(
         .clone_err()?
         .dereference();
     let variables = match field_declaration(db, client, field)
-        .clone_err()?
+        .as_ref()
+        .map_err(|error| field_declaration_diagnostic(field, error.dereference()))?
         .declaration
         .variable_definitions
         .as_ref()

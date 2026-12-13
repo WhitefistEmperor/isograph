@@ -32,7 +32,7 @@ pub use execution_plan::{
 };
 pub use field_declaration::{
     FieldDeclaration, ReaderSelection, ReaderSelectionSet, SelectionArguments, field_declaration,
-    selectable_reader_selection_set,
+    field_declaration_diagnostic, selectable_reader_selection_set,
 };
 pub use host_language::*;
 pub use iso_literals::{
@@ -42,8 +42,8 @@ pub use iso_literals::{
 };
 pub use references::{ReferenceTarget, references_in_file};
 pub use schema::{
-    DefinitionLocation, DuplicateSelectableError, Entity, LiteralContextOf, Selectable,
-    SelectableKind, declared_entity_names, declared_field_keys, entity_literal_context,
+    DefinitionLocation, DefinitionsError, DuplicateSelectableError, Entity, LiteralContextOf,
+    Selectable, SelectableKind, declared_entity_names, declared_field_keys, entity_literal_context,
     entity_named, entrypoint_keys, selectable_kind, selectable_named, selectables_for_entity,
     selection_set_target,
 };
