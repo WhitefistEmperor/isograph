@@ -5,13 +5,14 @@ use swc_common::sync::Lrc;
 use swc_common::{DUMMY_SP, SourceMap, SyntaxContext};
 use swc_ecma_ast::{
     ArrayLit, ArrowExpr, ArrowFunctionBody, AssignExpr, AssignOp, AssignTarget, BindingIdent, Bool,
-    Decl, EsVersion, ExportDecl, ExportDefaultExpr, Expr, ExprOrSpread, FnDecl, Function,
-    FunctionBody, Ident, IdentName, ImportDecl, ImportNamedSpecifier, ImportPhase, KeyValueProp,
-    Lit, Module, ModuleDecl, ModuleExportName, ModuleItem, NewExpr, Null, Number, ObjectLit, Param,
-    ParenExpr, Pat, Prop, PropName, PropOrSpread, SimpleAssignTarget, Stmt, Str, ThrowStmt,
-    TsAsExpr, TsEntityName, TsFnOrConstructorType, TsFnParam, TsFnType, TsIndexedAccessType,
-    TsKeywordType, TsKeywordTypeKind, TsLit, TsLitType, TsPropertySignature, TsQualifiedName,
-    TsType, TsTypeAliasDecl, TsTypeAnn, TsTypeElement, TsTypeLit, TsTypeParam, TsTypeParamDecl,
+    CallExpr, Callee, Decl, EsVersion, ExportDecl, ExportDefaultExpr, Expr, ExprOrSpread, FnDecl,
+    Function, FunctionBody, Ident, IdentName, ImportDecl, ImportDefaultSpecifier,
+    ImportNamedSpecifier, ImportPhase, KeyValueProp, Lit, Module, ModuleDecl, ModuleExportName,
+    ModuleItem, NewExpr, Null, Number, ObjectLit, Param, ParenExpr, Pat, Prop, PropName,
+    PropOrSpread, SimpleAssignTarget, Stmt, Str, ThrowStmt, TsAsExpr, TsEntityName,
+    TsFnOrConstructorType, TsFnParam, TsFnType, TsIndexedAccessType, TsKeywordType,
+    TsKeywordTypeKind, TsLit, TsLitType, TsPropertySignature, TsQualifiedName, TsType,
+    TsTypeAliasDecl, TsTypeAnn, TsTypeElement, TsTypeLit, TsTypeParam, TsTypeParamDecl,
     TsTypeParamInstantiation, TsTypeQuery, TsTypeQueryExpr, TsTypeRef, TsUnionOrIntersectionType,
     TsUnionType, VarDecl, VarDeclKind, VarDeclarator,
 };
@@ -19,8 +20,9 @@ use swc_ecma_codegen::text_writer::JsWriter;
 use swc_ecma_codegen::{Config, Emitter};
 
 use crate::module::{
-    BooleanLiteral, DeclaredConst, Expression, Import, ImportKind, ThrowingFunction, TypeAlias,
-    TypeParam, TypeScriptItem, TypeScriptKeyword, TypeScriptModule, TypeScriptType, TypedName,
+    BooleanLiteral, DeclaredConst, Expression, Import, ImportClause, ImportKind, ThrowingFunction,
+    TypeAlias, TypeParam, TypeScriptItem, TypeScriptKeyword, TypeScriptModule, TypeScriptType,
+    TypedName,
 };
 
 /// The text of `module`, two-space indented: its imports, then its items.
@@ -54,25 +56,33 @@ pub(crate) fn print(module: &TypeScriptModule) -> String {
 }
 
 fn import(import: &Import) -> ModuleItem {
-    let specifiers = import
-        .specifiers
-        .iter()
-        .map(|specifier| {
-            let (local, imported) = match specifier.local.as_ref() {
-                Some(local) => (
-                    local.as_str(),
-                    ModuleExportName::Ident(ident(specifier.imported.as_str())).wrap_some(),
-                ),
-                None => (specifier.imported.as_str(), None),
-            };
-            swc_ecma_ast::ImportSpecifier::Named(ImportNamedSpecifier {
+    let specifiers = match import.clause.reference() {
+        ImportClause::Default(local) => {
+            swc_ecma_ast::ImportSpecifier::Default(ImportDefaultSpecifier {
                 span: DUMMY_SP,
-                local: ident(local),
-                imported,
-                is_type_only: false,
+                local: ident(local.as_str()),
             })
-        })
-        .collect();
+            .wrap_vec()
+        }
+        ImportClause::Named(specifiers) => specifiers
+            .iter()
+            .map(|specifier| {
+                let (local, imported) = match specifier.local.as_ref() {
+                    Some(local) => (
+                        local.as_str(),
+                        ModuleExportName::Ident(ident(specifier.imported.as_str())).wrap_some(),
+                    ),
+                    None => (specifier.imported.as_str(), None),
+                };
+                swc_ecma_ast::ImportSpecifier::Named(ImportNamedSpecifier {
+                    span: DUMMY_SP,
+                    local: ident(local),
+                    imported,
+                    is_type_only: false,
+                })
+            })
+            .collect(),
+    };
     ModuleItem::ModuleDecl(ModuleDecl::Import(ImportDecl {
         span: DUMMY_SP,
         specifiers,
@@ -349,6 +359,20 @@ fn expr(expression: &Expression) -> Box<Expr> {
             span: DUMMY_SP,
             expr: expr(as_expression.expression.reference()),
             type_ann: ts_type(as_expression.type_.reference()),
+        }),
+        Expression::Call(call) => Expr::Call(CallExpr {
+            span: DUMMY_SP,
+            ctxt: SyntaxContext::empty(),
+            callee: Callee::Expr(expr(call.callee.reference())),
+            args: call
+                .args
+                .iter()
+                .map(|arg| ExprOrSpread {
+                    spread: None,
+                    expr: expr(arg),
+                })
+                .collect(),
+            type_args: None,
         }),
         Expression::Arrow(arrow) => Expr::Arrow(ArrowExpr {
             span: DUMMY_SP,

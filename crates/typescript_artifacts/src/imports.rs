@@ -10,8 +10,9 @@ use isograph_compiler::{
 use prelude::{ErrClone, Postfix};
 
 use crate::TypeScriptLiteralContext;
-use crate::module::{Import, ImportKind, ImportSpecifier};
+use crate::module::{Import, ImportClause, ImportKind, ImportSpecifier};
 use crate::names::{
+    DISPOSABLE_TYPES, EXECUTE_ENTRYPOINT, EXECUTION_PLAN, EXECUTION_PLAN_FILE, ITEM_CLEANUP_PAIR,
     OUTPUT_TYPE, RESOLVER, RUNTIME, artifact_module, constructed_field_name, entity_alias,
     output_type_name, resolver_alias,
 };
@@ -26,6 +27,10 @@ pub(crate) struct ModuleImports(BTreeSet<ImportedName>);
 pub(crate) enum ImportedName {
     /// `import type { <name> } from '@isograph/runtime'`
     RuntimeType(RuntimeTypeName),
+    /// `import { executeEntrypoint } from '@isograph/runtime'`
+    ExecuteEntrypoint,
+    /// `import type { ItemCleanupPair } from '@isograph/disposable-types'`
+    ItemCleanupPair,
     /// The function of a field, from the source file that exports it.
     Resolver(SelectableKey),
     /// The function of a field as a type, under the local name `resolver`, from the source file
@@ -37,6 +42,8 @@ pub(crate) enum ImportedName {
     OutputType(SelectableKey),
     /// The three functions of a field declared with `to`, from the field's `output_type.ts`.
     ConstructedField(SelectableKey),
+    /// The default export of an entrypoint's `execution_plan.ts`.
+    ExecutionPlan(SelectableKey),
 }
 
 /// A type that `@isograph/runtime` exports.
@@ -80,14 +87,30 @@ enum ImportedModule {
 struct ImportedBinding {
     from: ImportedModule,
     kind: ImportKind,
-    specifier: ImportSpecifier,
+    binding: Binding,
 }
 
-/// The import statements of the module at `importer` for `imports`: one statement for each
-/// module and kind, packages first and then relative modules, each in byte order of the
-/// specifier, with the names of a statement in byte order of their local names. `Err` when an
-/// imported entity or field has no exported const, or when a source file has no path from the
-/// artifact folder.
+enum Binding {
+    /// `import <local> from`
+    Default(String),
+    /// `import { <specifier> } from`
+    Named(ImportSpecifier),
+}
+
+/// What the import statements of one module and kind bind.
+#[derive(Default)]
+struct Bindings {
+    defaults: BTreeSet<String>,
+    /// The specifiers of the named clause, by local name.
+    named: BTreeMap<String, ImportSpecifier>,
+}
+
+/// The import statements of the module at `importer` for `imports`. The statements of packages
+/// are first, then the statements of relative modules, each in byte order of the specifier.
+/// The statements of one module are in the order `import type` then `import`, and a default
+/// import is before the named imports, whose names are in byte order of their local names.
+/// `Err` when an imported entity or field has no exported const, or when a source file has no
+/// path from the artifact folder.
 pub(crate) fn import_statements<TProfile: CompilationProfile>(
     db: &IsographDb<TProfile>,
     client: ClientId,
@@ -102,24 +125,43 @@ where
         .into_iter()
         .map(|name| imported_binding(db, client, importer, name))
         .try_fold(
-            BTreeMap::<(ImportedModule, ImportKind), BTreeMap<String, ImportSpecifier>>::new(),
-            |mut statements, binding| {
-                let binding = binding?;
-                statements
-                    .entry((binding.from, binding.kind))
-                    .or_default()
-                    .insert(binding.specifier.local_name().to_owned(), binding.specifier);
+            BTreeMap::<(ImportedModule, ImportKind), Bindings>::new(),
+            |mut statements, imported| {
+                let imported = imported?;
+                let bindings = statements
+                    .entry((imported.from, imported.kind))
+                    .or_default();
+                match imported.binding {
+                    Binding::Default(local) => {
+                        bindings.defaults.insert(local);
+                    }
+                    Binding::Named(specifier) => {
+                        bindings
+                            .named
+                            .insert(specifier.local_name().to_owned(), specifier);
+                    }
+                }
                 statements.wrap_ok::<Diagnostic>()
             },
         )?
         .into_iter()
-        .map(|((from, kind), specifiers)| Import {
-            kind,
-            specifiers: specifiers.into_values().collect(),
-            from: match from {
+        .flat_map(|((from, kind), bindings)| {
+            let from = match from {
                 ImportedModule::Package(package) => package.to_owned(),
                 ImportedModule::Relative(specifier) => specifier,
-            },
+            };
+            let named = (!bindings.named.is_empty())
+                .then(|| ImportClause::Named(bindings.named.into_values().collect()));
+            bindings
+                .defaults
+                .into_iter()
+                .map(ImportClause::Default)
+                .chain(named)
+                .map(move |clause| Import {
+                    kind,
+                    clause,
+                    from: from.clone(),
+                })
         })
         .collect::<Vec<_>>()
         .wrap_ok()
@@ -141,19 +183,31 @@ where
     let named_type = |from: ImportedModule, specifier: ImportSpecifier| ImportedBinding {
         from,
         kind: ImportKind::Type,
-        specifier,
+        binding: Binding::Named(specifier),
     };
     match name {
         ImportedName::RuntimeType(name) => named_type(
             ImportedModule::Package(RUNTIME),
             ImportSpecifier::plain(name.as_str()),
         ),
+        ImportedName::ExecuteEntrypoint => ImportedBinding {
+            from: ImportedModule::Package(RUNTIME),
+            kind: ImportKind::Value,
+            binding: Binding::Named(ImportSpecifier::plain(EXECUTE_ENTRYPOINT)),
+        },
+        ImportedName::ItemCleanupPair => named_type(
+            ImportedModule::Package(DISPOSABLE_TYPES),
+            ImportSpecifier::plain(ITEM_CLEANUP_PAIR),
+        ),
         ImportedName::Resolver(key) => {
             let export = field_export(db, client, key.entity, key.selectable).clone_err()?;
             ImportedBinding {
                 from: source_module(db, importer, export.path)?,
                 kind: ImportKind::Value,
-                specifier: ImportSpecifier::renamed(export.name.lookup(), resolver_alias(key)),
+                binding: Binding::Named(ImportSpecifier::renamed(
+                    export.name.lookup(),
+                    resolver_alias(key),
+                )),
             }
         }
         ImportedName::ResolverType(key) => {
@@ -178,6 +232,11 @@ where
             artifact(key, OUTPUT_TYPE),
             ImportSpecifier::plain(constructed_field_name(key).as_str()),
         ),
+        ImportedName::ExecutionPlan(key) => ImportedBinding {
+            from: artifact(key, EXECUTION_PLAN_FILE),
+            kind: ImportKind::Value,
+            binding: Binding::Default(EXECUTION_PLAN.to_owned()),
+        },
     }
     .wrap_ok()
 }

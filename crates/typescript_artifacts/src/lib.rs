@@ -1,5 +1,6 @@
 //! TypeScript artifacts: the modules the compiler writes, and their printing as TypeScript.
 
+mod entrypoint;
 mod execution_plan;
 mod format;
 mod imports;
@@ -43,9 +44,9 @@ pub enum AssociatedJsFunction {
     Absent,
 }
 
-/// The path and text of every artifact: `iso.ts`, then two files per field, then the
-/// execution plan of each entrypoint, then `tsconfig.json`, each borrowed from the result of
-/// the memo that made it. `Err` when any one artifact cannot be made.
+/// The path and text of every artifact: `iso.ts`, then two files per field, then two files
+/// per entrypoint, then `tsconfig.json`, each borrowed from the result of the memo that made
+/// it. `Err` when any one artifact cannot be made.
 pub fn generate_artifacts<TProfile: CompilationProfile>(
     db: &IsographDb<TProfile>,
     client: ClientId,
@@ -53,13 +54,16 @@ pub fn generate_artifacts<TProfile: CompilationProfile>(
 where
     TProfile::HostLanguage: HostLanguage<LiteralContext = TypeScriptLiteralContext>,
 {
-    let entrypoints = entrypoint_keys(db, client)
-        .iter()
-        .map(|key| execution_plan::execution_plan_artifact(db, client, key.entity, key.selectable));
     let fields = declared_field_keys(db, client).iter().flat_map(|key| {
         [
             param_type::param_type_artifact(db, client, key.entity, key.selectable),
             output_type::output_type_artifact(db, client, key.entity, key.selectable),
+        ]
+    });
+    let entrypoints = entrypoint_keys(db, client).iter().flat_map(|key| {
+        [
+            execution_plan::execution_plan_artifact(db, client, key.entity, key.selectable),
+            entrypoint::entrypoint_artifact(db, client, key.entity, key.selectable),
         ]
     });
     std::iter::once(iso::iso_artifact(db))

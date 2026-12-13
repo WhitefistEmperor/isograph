@@ -9,12 +9,11 @@ pub(crate) struct TypeScriptModule {
     pub items: Vec<TypeScriptItem>,
 }
 
-/// `import { <specifier>, ... } from '<from>';`, with `type` after `import` for
-/// `ImportKind::Type`.
+/// `import <clause> from '<from>';`, with `type` after `import` for `ImportKind::Type`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Import {
     pub kind: ImportKind,
-    pub specifiers: Vec<ImportSpecifier>,
+    pub clause: ImportClause,
     pub from: String,
 }
 
@@ -22,6 +21,14 @@ pub(crate) struct Import {
 pub(crate) enum ImportKind {
     Type,
     Value,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ImportClause {
+    /// `<local>`
+    Default(String),
+    /// `{ <specifier>, ... }`
+    Named(Vec<ImportSpecifier>),
 }
 
 /// `<imported> as <local>`, or `<imported>` when `local` is `None`.
@@ -158,6 +165,8 @@ pub(crate) enum Expression {
     Object(Vec<ObjectProperty>),
     /// `<expression> as <type>`
     As(Box<AsExpression>),
+    /// `<callee>(<args>)`
+    Call(Box<CallExpression>),
     /// `(<params>): <return_type> => <body>`
     Arrow(Box<ArrowFunction>),
     /// `(<target> ??= <value>)`
@@ -180,6 +189,12 @@ pub(crate) struct ObjectProperty {
 pub(crate) struct AsExpression {
     pub expression: Expression,
     pub type_: TypeScriptType,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CallExpression {
+    pub callee: Expression,
+    pub args: Vec<Expression>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

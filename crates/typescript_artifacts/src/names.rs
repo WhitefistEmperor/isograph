@@ -6,11 +6,15 @@ use isograph_compiler::SelectableKey;
 pub(crate) const RESOLVER: &str = "resolver";
 pub(crate) const CONSTRUCTED_FIELD: &str = "constructedField";
 pub(crate) const EXECUTION_PLAN: &str = "executionPlan";
+pub(crate) const EXECUTE_ENTRYPOINT: &str = "executeEntrypoint";
+pub(crate) const ITEM_CLEANUP_PAIR: &str = "ItemCleanupPair";
 pub(crate) const RUNTIME: &str = "@isograph/runtime";
+pub(crate) const DISPOSABLE_TYPES: &str = "@isograph/disposable-types";
 
 pub(crate) const PARAM_TYPE: &str = "param_type";
 pub(crate) const OUTPUT_TYPE: &str = "output_type";
 pub(crate) const EXECUTION_PLAN_FILE: &str = "execution_plan";
+pub(crate) const ENTRYPOINT: &str = "entrypoint";
 
 /// `User__bestFriend__param`
 pub(crate) fn param_type_name(key: SelectableKey) -> String {
