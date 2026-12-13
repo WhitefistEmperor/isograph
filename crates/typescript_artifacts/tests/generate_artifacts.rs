@@ -111,6 +111,57 @@ fn tsconfig_json_is_upstreams_text_with_a_trailing_newline() {
 }
 
 #[test]
+fn an_empty_project_prints_iso_ts_without_imports_or_overloads() {
+    let artifacts = generated(&[]);
+    assert!(
+        artifacts.iter().all(|(path, _)| !path.0.contains('/')),
+        "an empty project has no file in a field's folder"
+    );
+    let iso = text_at(artifacts.as_slice(), "iso.ts");
+    assert!(!iso.contains("import"), "{iso}");
+    assert!(!iso.contains("iso<T>"), "{iso}");
+    assert!(
+        iso.contains("export function iso(_literal: string): never"),
+        "{iso}"
+    );
+}
+
+#[test]
+fn a_longer_literal_text_is_tried_before_its_prefix() {
+    let artifacts = generated(&[(
+        HOME_PAGE,
+        "
+            export const User = iso(`entity User`)<null>();
+            export const UserProfile = iso(`entity UserProfile`)<null>();
+            export const bestFriend = iso(`field User.bestFriend`)(() => null);
+            export const bestFriendId = iso(`field User.bestFriendId`)(() => null);
+        ",
+    )]);
+    let iso = text_at(artifacts.as_slice(), "iso.ts");
+    assert!(position(iso, "'field User.bestFriendId'") < position(iso, "'field User.bestFriend'"));
+    assert!(position(iso, "'entity UserProfile'") < position(iso, "'entity User'"));
+}
+
+#[test]
+fn a_source_file_is_imported_relative_to_each_artifact() {
+    let artifacts = generated(&[(
+        "src/pages/Home.tsx",
+        "
+            export const Pet = iso(`entity Pet`)<null>();
+            export const owner = iso(`field Pet.owner to Pet`)(() => null);
+        ",
+    )]);
+    for (path, specifier) in [
+        ("Pet/owner/output_type.ts", "from '../../../pages/Home'"),
+        ("Pet/owner/param_type.ts", "from '../../../pages/Home'"),
+        ("iso.ts", "from '../pages/Home'"),
+    ] {
+        let text = text_at(artifacts.as_slice(), path);
+        assert!(text.contains(specifier), "{path}\n{text}");
+    }
+}
+
+#[test]
 fn an_entrypoint_returns_what_a_selection_of_its_field_without_braces_reads() {
     let artifacts = generated(&[(
         HOME_PAGE,
@@ -144,6 +195,20 @@ fn an_entrypoint_returns_what_a_selection_of_its_field_without_braces_reads() {
 }
 
 #[test]
+fn target_and_disposability_decide_what_the_overload_of_a_field_returns() {
+    let artifacts = generated(&[(HOME_PAGE, FOUR_KINDS)]);
+    let iso = text_at(artifacts.as_slice(), "iso.ts");
+    for return_type in [
+        "): IdentityWithInput<Query__a__param>;",
+        "): DisposableIdentityWithInput<Query__b__param>;",
+        "): IdentityWithInputTo<Query__c__param, typeof User__entity>;",
+        "): DisposableIdentityWithInputTo<Query__d__param, typeof User__entity>;",
+    ] {
+        assert!(iso.contains(return_type), "{return_type}\n{iso}");
+    }
+}
+
+#[test]
 fn target_and_disposability_decide_the_step_kind() {
     let artifacts = generated(&[(HOME_PAGE, FOUR_KINDS)]);
     let plan = text_at(artifacts.as_slice(), "Query/Page/execution_plan.ts");
@@ -172,24 +237,6 @@ fn the_output_type_of_a_disposable_field_is_the_first_element_of_what_its_functi
 }
 
 #[test]
-fn a_source_file_is_imported_relative_to_each_artifact() {
-    let artifacts = generated(&[(
-        "src/pages/Home.tsx",
-        "
-            export const Pet = iso(`entity Pet`)<null>();
-            export const owner = iso(`field Pet.owner to Pet`)(() => null);
-        ",
-    )]);
-    for (path, specifier) in [
-        ("Pet/owner/output_type.ts", "from '../../../pages/Home'"),
-        ("Pet/owner/param_type.ts", "from '../../../pages/Home'"),
-    ] {
-        let text = text_at(artifacts.as_slice(), path);
-        assert!(text.contains(specifier), "{path}\n{text}");
-    }
-}
-
-#[test]
 fn data_is_null_without_braces_and_an_empty_record_with_empty_braces() {
     let artifacts = generated(&[(
         HOME_PAGE,
@@ -206,6 +253,14 @@ fn data_is_null_without_braces_and_an_empty_record_with_empty_braces() {
         text_at(artifacts.as_slice(), "Query/b/param_type.ts")
             .contains("readonly data: Record<PropertyKey, never>;")
     );
+}
+
+#[test]
+fn an_entity_that_no_to_clause_names_is_not_imported_in_iso_ts() {
+    let artifacts = generated(&[(HOME_PAGE, FOUR_KINDS)]);
+    let iso = text_at(artifacts.as_slice(), "iso.ts");
+    assert!(iso.contains("User as User__entity"), "{iso}");
+    assert!(!iso.contains("Query__entity"), "{iso}");
 }
 
 #[test]

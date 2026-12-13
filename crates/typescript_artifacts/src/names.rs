@@ -36,6 +36,11 @@ pub(crate) fn resolver_alias(key: SelectableKey) -> String {
     format!("{}__{}__resolver", key.entity, key.selectable)
 }
 
+/// `entrypoint_User__bestFriend`
+pub(crate) fn entrypoint_import_name(key: SelectableKey) -> String {
+    format!("entrypoint_{}__{}", key.entity, key.selectable)
+}
+
 /// `User__entity`
 pub(crate) fn entity_alias(name: EntityName) -> String {
     format!("{name}__entity")

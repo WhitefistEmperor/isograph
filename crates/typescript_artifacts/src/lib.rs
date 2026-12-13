@@ -66,7 +66,7 @@ where
             entrypoint::entrypoint_artifact(db, client, key.entity, key.selectable),
         ]
     });
-    std::iter::once(iso::iso_artifact(db))
+    std::iter::once(iso::iso_artifact(db, client))
         .chain(fields)
         .chain(entrypoints)
         .map(|artifact| artifact.clone_err())

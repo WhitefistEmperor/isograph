@@ -59,7 +59,6 @@ where
         TypeScriptType::typeof_query(entity_alias(field.entity).as_str(), &[], Vec::new());
     let items = TypeScriptItem::ExportedTypeAlias(TypeAlias {
         name: param_type_name(field),
-        type_params: Vec::new(),
         aliased: TypeScriptType::Object(vec![
             property("data", data_type),
             property("parameters", empty_object()),

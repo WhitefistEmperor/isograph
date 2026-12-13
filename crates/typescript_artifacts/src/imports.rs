@@ -12,9 +12,10 @@ use prelude::{ErrClone, Postfix};
 use crate::TypeScriptLiteralContext;
 use crate::module::{Import, ImportClause, ImportKind, ImportSpecifier};
 use crate::names::{
-    DISPOSABLE_TYPES, EXECUTE_ENTRYPOINT, EXECUTION_PLAN, EXECUTION_PLAN_FILE, ITEM_CLEANUP_PAIR,
-    OUTPUT_TYPE, RESOLVER, RUNTIME, artifact_module, constructed_field_name, entity_alias,
-    output_type_name, resolver_alias,
+    DISPOSABLE_TYPES, ENTRYPOINT, EXECUTE_ENTRYPOINT, EXECUTION_PLAN, EXECUTION_PLAN_FILE,
+    ITEM_CLEANUP_PAIR, OUTPUT_TYPE, PARAM_TYPE, RESOLVER, RUNTIME, artifact_module,
+    constructed_field_name, entity_alias, entrypoint_import_name, output_type_name,
+    param_type_name, resolver_alias,
 };
 use crate::project::{entity_export, field_export, source_from_artifact_folder};
 
@@ -42,8 +43,12 @@ pub(crate) enum ImportedName {
     OutputType(SelectableKey),
     /// The three functions of a field declared with `to`, from the field's `output_type.ts`.
     ConstructedField(SelectableKey),
+    /// The param type of a field, from the field's `param_type.ts`.
+    ParamType(SelectableKey),
     /// The default export of an entrypoint's `execution_plan.ts`.
     ExecutionPlan(SelectableKey),
+    /// The default export of an entrypoint's `entrypoint.ts`, as a type.
+    Entrypoint(SelectableKey),
 }
 
 /// A type that `@isograph/runtime` exports.
@@ -51,7 +56,13 @@ pub(crate) enum ImportedName {
 pub(crate) enum RuntimeTypeName {
     CheckedConstructedField,
     ConstructedOnRecord,
+    DisposableIdentityWithInput,
+    DisposableIdentityWithInputTo,
+    Entity,
     ExecutionPlan,
+    IdentityWithInput,
+    IdentityWithInputTo,
+    MatchesWhitespaceAndString,
     SelectionName,
 }
 
@@ -61,7 +72,13 @@ impl RuntimeTypeName {
         match self {
             RuntimeTypeName::CheckedConstructedField => "CheckedConstructedField",
             RuntimeTypeName::ConstructedOnRecord => "ConstructedOnRecord",
+            RuntimeTypeName::DisposableIdentityWithInput => "DisposableIdentityWithInput",
+            RuntimeTypeName::DisposableIdentityWithInputTo => "DisposableIdentityWithInputTo",
+            RuntimeTypeName::Entity => "Entity",
             RuntimeTypeName::ExecutionPlan => "ExecutionPlan",
+            RuntimeTypeName::IdentityWithInput => "IdentityWithInput",
+            RuntimeTypeName::IdentityWithInputTo => "IdentityWithInputTo",
+            RuntimeTypeName::MatchesWhitespaceAndString => "MatchesWhitespaceAndString",
             RuntimeTypeName::SelectionName => "SelectionName",
         }
     }
@@ -232,10 +249,19 @@ where
             artifact(key, OUTPUT_TYPE),
             ImportSpecifier::plain(constructed_field_name(key).as_str()),
         ),
+        ImportedName::ParamType(key) => named_type(
+            artifact(key, PARAM_TYPE),
+            ImportSpecifier::plain(param_type_name(key).as_str()),
+        ),
         ImportedName::ExecutionPlan(key) => ImportedBinding {
             from: artifact(key, EXECUTION_PLAN_FILE),
             kind: ImportKind::Value,
             binding: Binding::Default(EXECUTION_PLAN.to_owned()),
+        },
+        ImportedName::Entrypoint(key) => ImportedBinding {
+            from: artifact(key, ENTRYPOINT),
+            kind: ImportKind::Type,
+            binding: Binding::Default(entrypoint_import_name(key)),
         },
     }
     .wrap_ok()
